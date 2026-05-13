@@ -1,0 +1,32 @@
+[
+  {
+    "budget": 1000,
+    "n": 100,
+    "z_pre_mean": 8.97982939704314,
+    "z_post_mean": 2.2927223992450547,
+    "z_drop_mean": 6.687106997798085,
+    "swap_rate_mean": 49.25,
+    "edit_dist_mean": 49.25,
+    "scrub_below_thr_rate": 0.75
+  },
+  {
+    "budget": 5000,
+    "n": 100,
+    "z_pre_mean": 8.97982939704314,
+    "z_post_mean": 0.49969590752776855,
+    "z_drop_mean": 8.48013348951537,
+    "swap_rate_mean": 123.59,
+    "edit_dist_mean": 123.59,
+    "scrub_below_thr_rate": 0.95
+  },
+  {
+    "budget": 9000,
+    "n": 100,
+    "z_pre_mean": 8.97982939704314,
+    "z_post_mean": 0.13390543927214726,
+    "z_drop_mean": 8.845923957770992,
+    "swap_rate_mean": 137.35,
+    "edit_dist_mean": 137.35,
+    "scrub_below_thr_rate": 0.95
+  }
+]

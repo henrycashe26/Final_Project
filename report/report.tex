@@ -1,0 +1,95 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=0.75in]{geometry}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{caption}
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,linkcolor=black,urlcolor=blue,citecolor=blue,
+  pdftitle={Reverse Engineering the KGW LLM Watermark},
+  pdfauthor={Henry Toll},
+  pdfsubject={CS 4782 Final Project},
+}
+\captionsetup{font=small,labelfont=bf,skip=2pt}
+
+\titlespacing*{\section}{0pt}{4pt}{1pt}
+\setlength{\parskip}{3pt}
+
+\title{\vspace{-1.5em}\textbf{Reverse Engineering the KGW LLM Watermark}\\[2pt]
+\large Reproducing Kirchenbauer et al.\ (2023), then attacking it with Jovanovi\'c et al.\ (2024)}
+\author{Henry Toll (hht26), CS 4782 Spring 2026}
+\date{May 12, 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\section{Introduction}
+LLM watermarking lets a model provider plant a hidden statistical signal in generated text so an authorized verifier can later flag synthetic output. The canonical scheme is Kirchenbauer, Geiping, Wen, Katz, Miers, and Goldstein's ``A Watermark for Large Language Models'' (ICML 2023, hereafter ``KGW''). At each decoding step, a hash of the previous $h$ tokens (the \emph{context}) plus a secret key partitions the vocabulary into a green set of size $\gamma|V|$ and a red set, then adds a logit bias $\delta$ to green tokens. The detector recomputes the green list with the same key and runs a one-sided $z$-test against the binomial null; text with $z{>}4$ is flagged as watermarked. The paper's contribution is this mechanism plus the calibrated detection statistic. I reproduce the original watermark on OPT-1.3B, then run a simplified version of the Jovanovi\'c et al.\ (2024) bigram \emph{stealing} attack against my reproduction to measure how leaky the $h{=}1$ signal really is.
+
+\section{Chosen Result}
+I target the OPT-1.3B condition of Kirchenbauer et al.\ (2023) \textbf{Table 2}: detection rate (TPR/FNR at $z{>}4$, AUROC) and language-model quality (perplexity under an independent oracle LM) as a function of $\delta$ and $\gamma$ on C4 realnewslike prompts. Table 2 is the paper's central detection-quality summary and the standard cell other watermark papers anchor against, so reproducing it cleanly is a prerequisite for any downstream attack experiment. It also fixes the operating point ($\gamma{=}0.25, \delta{=}2.0$) used in every later stealing experiment. For the extension I target the precision/recall structure of Jovanovi\'c et al.\ (2024)'s attack and the resulting forge/scrub success rates, at a smaller query budget than the paper ($N\in\{1\text{k},5\text{k},9\text{k}\}$ vs.\ their roughly $30$k).
+
+\section{Methodology}
+Victim is OPT-1.3B in fp16 with $\gamma{=}0.25, \delta{=}2.0$, hash key $15485863$, context width $h{=}1$ (the watermark hashes only the previous token, the original paper's setting). Prompts: C4 realnewslike validation, 50-token prefix, 200 generated tokens. The reproduction sweep covers $\delta\in\{0,1,2,5,10\}\times\gamma\in\{0.25,0.5\}$ with 250 prompts per cell ($\sim$5{,}500 watermarked + baseline generations total). Detection is the canonical $z$-test against $\gamma$ with threshold $z{>}4$; perplexity (PPL) uses an OPT-2.7B oracle with the prompt prefix masked.
+
+The stealer scores each $(\text{prev}, \text{curr})$ bigram by $\log P_{wm}(\text{curr}\mid\text{prev}) - \log P_{base}(\text{curr}\mid\text{prev})$, Laplace-smoothed at $\alpha{=}0.1$. Per prev-token, up to $\gamma|V|=12{,}568$ highest-scoring curr-tokens form the stolen green list. Two simplifications from Jovanovi\'c: they estimate $P_{base}$ with an auxiliary LM (I use empirical bigram counts) and condition on variable-length context (I fix $h{=}1$). Attack modes at query budgets $N\in\{1\text{k},5\text{k},9\text{k}\}$, 100 held-out prompts each. \emph{Forge} bias-substitutes the stolen list into a clean OPT-1.3B and asks whether the true-key detector still trips $z{>}4$. \emph{Scrub} walks watermarked text and replaces stolen-green tokens with the clean LM's argmax non-green pick until $z$ drops below threshold; my scrub uses the \emph{true} green list as an oracle, so the scrub numbers are an upper bound on what a real stealer-driven attack could match.
+
+\textbf{Addressing a limitation of prior work.} Jovanovi\'c was evaluated only on $h{=}1$ KGW. KGW v2 (Kirchenbauer et al., 2024) introduces a wider-context anchored-minhash pseudorandom function (PRF) explicitly to break this kind of bigram-frequency stealer, but didn't quantify the forge-vs-scrub asymmetry. I add one cross-condition cell: swap the $h{=}1$ PRF for an $h{=}2$ anchored-minhash variant (backed by a 1M-entry permutation table in my implementation), keep the stealer at $h{=}1$ with no knowledge of the change, and measure forge and scrub at $N{=}1\text{k}$. KGW v2's recommended default is actually $h{=}4$ selfhash; I picked $h{=}2$ because it was the cheapest non-trivial bump, not because it's the paper's headline.
+
+\textbf{Differences from the paper.} 250 prompts per cell instead of 500, single random seed, no LLaMA-7B run (compute-bound), and the T5-large paraphrase attack from KGW \S7.1 did not run cleanly (see below).
+
+\section{Results \& Analysis}
+At $\gamma{=}0.25, \delta{=}2.0$ my multinomial run gave $z_{wm}{=}9.97$, TPR$=0.956$, AUROC$=0.995$, PPL$_{wm}{=}11.93$ (vs.\ baseline PPL$=8.75$, a 36\% increase). Beam-4 sampling closed the gap: TPR$=0.984$, FNR$=0.016$, matching KGW v1 Table 2's reported FNR$\le 1.6$\% at $z{=}4$. The 0.956 vs.\ 0.984 multinomial gap is consistent with halving the prompt count ($N{=}250$ vs.\ paper's 500) plus single-seed sampling noise; beam-4 closes it. The full $\delta\times\gamma$ sweep follows the paper's trend (Figs.~\ref{fig:pareto},~\ref{fig:auroc}): higher $\delta$ raises $z_{wm}$ and TPR roughly linearly, PPL inflates where it was computed (PPL$_{wm}{=}26.92$ at $\delta{=}10, \gamma{=}0.5$), and AUROC saturates near 1.0 by $\delta{=}5$. Several other PPL cells are NaN because of a \texttt{sum/len} averaging bug in the aggregator; the headline cell is unaffected. The T5-large paraphrase attack from KGW \S7.1 was not faithfully reproduced: T5-large ran the RunPod container out of disk during the sweep, and the t5-small fallback returned empty fills. KGW v1/v2 report paraphrase survival in the $\sim$30--75\% range, which is what a peer should read off for that panel. The stealer works at all because the watermark is deterministic: at $h{=}1$ with a fixed key, the green list is a stable function of the previous token.
+
+For $h{=}1$ stealing (Figs.~\ref{fig:forge},~\ref{fig:scrub}), forge flag-rate peaks at 70\% flag@$z{>}4$ at $N{=}1\text{k}$ and drops through 65\% at $N{=}5\text{k}$ down to 48\% at $N{=}9\text{k}$. Forge is precision-bound: the bigram stealer recovers a small high-confidence subset of greens, and adding queries dilutes the precision. Scrub goes the opposite way (75\% / 95\% / 95\% below-threshold across $N\in\{1\text{k},5\text{k},9\text{k}\}$) because every additional bigram covers more of the green list. Scrubbed text scores PPL$\approx$271 under the OPT-2.7B oracle vs.\ 11.5 for watermarked input (a $\sim$23.5$\times$ jump), so the attack works mechanically but pays for it on quality.
+
+Swapping in the $h{=}2$ PRF collapses forge from 70\% to 6\% flag-rate. Scrub stays nearly flat (75\% $\to$ 72\% below-threshold). Forge dies because the $(\text{prev}, \text{curr})$ bigram counts no longer line up with the true $h$-gram seed. Scrub holds because the clean-LM argmax fallback corrects most false-positive picks regardless of seed function. Per-suffix edit count rises (49 swaps at $h{=}1$ vs.\ 69 swaps at $h{=}2$), so $h{=}2$ makes scrubbing more expensive but doesn't stop it.
+
+\begin{figure}[!h]
+\centering
+\begin{subfigure}[t]{0.46\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/figures/fig2_pareto.pdf}
+\caption{Reproduction sweep, PPL vs.\ detection across the $\delta\times\gamma$ grid on OPT-1.3B. The headline $(\delta{=}2, \gamma{=}0.25)$ cell sits at $z{\approx}10$, PPL$\approx$12.}
+\label{fig:pareto}
+\end{subfigure}\hspace{0.04\textwidth}\begin{subfigure}[t]{0.46\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/figures/fig4_auroc.pdf}
+\caption{Reproduction ROC at $\gamma{=}0.25$. AUROC climbs from 0.51 ($\delta{=}0$) to 0.995 by $\delta{=}2$, $\sim$1.000 at $\delta{\ge}5$.}
+\label{fig:auroc}
+\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.46\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/figures/stealing_forge.pdf}
+\caption{Forge flag-rate vs.\ $N$ at $h{=}1$: 70\% at $N{=}1\text{k}$, decays to 48\% at $N{=}9\text{k}$ as the stolen list dilutes.}
+\label{fig:forge}
+\end{subfigure}\hspace{0.04\textwidth}\begin{subfigure}[t]{0.46\textwidth}
+\centering
+\includegraphics[width=\linewidth]{../results/figures/stealing_scrub.pdf}
+\caption{Scrub effectiveness vs.\ $N$ at $h{=}1$: $z_{post}$ drops from 8.98 toward 0.13 while edit count grows from 49 to 137 per 200-token suffix.}
+\label{fig:scrub}
+\end{subfigure}
+\vspace{-4pt}
+\end{figure}
+
+\section{Reflections}
+\textbf{Lesson.} The forge/scrub asymmetry under $h{=}2$ is the takeaway. Widening the PRF context plugs the forging leak almost entirely but barely dents scrubbing, because forging has to reconstruct the secret function while scrubbing only needs to perturb the text and the clean LM is a workable perturbation regardless of seed. The 23.5$\times$ PPL cost on scrubbed text is the lever the defender still has: a verifier willing to use a reference model can flag scrub on quality alone, even when the $z$-suppression looks complete.
+
+\textbf{Limitations.} Scrub numbers are upper bounds (true green list as oracle); a real stealer-driven scrub would be weaker. The $h{=}2$ cell is one $N{=}1\text{k}$ data point at one PRF seed. Single random seed everywhere, so error bars are not what they could be. The reproduction half is well-supported, the $h{=}2$ probe is more proof-of-concept than calibrated finding. As a solo project with a $\sim$\$10 RunPod budget, I traded breadth for getting the canonical cell clean.
+
+\textbf{Future directions.} Sweep $h{=}2$ across $N$ to check whether the forge collapse holds at higher query budgets; give the stealer an $h{=}2$ hypothesis (mine assumed $h{=}1$ throughout, the same way Jovanovi\'c's evaluation did); quantify scrub against a realistic stealer-derived green list rather than the oracle; re-run the T5-large paraphrase panel on a larger disk allocation to get my own robustness numbers.
+
+\section*{References}
+\small
+\begin{enumerate}
+\item Kirchenbauer, J., Geiping, J., Wen, Y., Katz, J., Miers, I., Goldstein, T. \emph{A Watermark for Large Language Models}. ICML 2023. arXiv:2301.10226.
+\item Kirchenbauer, J., Geiping, J., Wen, Y., Shu, M., Saifullah, K., Kong, K., Fernando, K., Saha, A., Goldblum, M., Goldstein, T. \emph{On the Reliability of Watermarks for Large Language Models}. ICLR 2024. arXiv:2306.04634.
+\item Jovanovi\'c, N., Staab, R., Vechev, M. \emph{Watermark Stealing in Large Language Models}. ICML 2024. arXiv:2402.19361.
+\end{enumerate}
+
+\vspace{2pt}\noindent\small Code, results, and poster: \href{https://github.com/henrycashe26/Final_Project}{github.com/henrycashe26/Final\_Project}
+
+\end{document}

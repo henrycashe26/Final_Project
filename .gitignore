@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Outputs (heavy)
+results/generations/*.jsonl
+results/cache/
+results/wandb/
+results/runlog.jsonl
+*.parquet
+
+# Allow the headline eval table and small attack jsonls
+!results/eval.parquet
+!results/attacks/*.jsonl
+
+# Models / data caches
+hf_cache/
+*.bin
+*.safetensors
+*.pt
+*.pth
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Secrets
+.env
+*.key

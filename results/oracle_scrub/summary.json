@@ -1,0 +1,14 @@
+{
+  "n": 100,
+  "ppl_wm_mean": 11.537364795207978,
+  "ppl_wm_median": 11.239853382110596,
+  "ppl_scrub_mean": 270.9333790588379,
+  "ppl_scrub_median": 239.9820098876953,
+  "ppl_ratio_mean": 23.5143746877671,
+  "z_pre_mean": 9.853098077497048,
+  "z_post_mean": -3.382963450077457,
+  "swap_rate_mean": 104.14,
+  "suffix_len_mean": 182.41,
+  "oracle": "facebook/opt-2.7b",
+  "gen_model": "facebook/opt-1.3b"
+}

@@ -1,0 +1,12 @@
+torch>=2.6  # CVE-2025-32434: transformers >=4.40 refuses torch.load on <2.6
+transformers>=4.40
+datasets>=2.18
+accelerate>=0.29
+sentencepiece
+scipy
+scikit-learn
+numpy
+pandas
+pyarrow
+matplotlib
+tqdm

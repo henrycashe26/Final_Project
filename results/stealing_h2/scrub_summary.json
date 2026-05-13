@@ -1,0 +1,12 @@
+[
+  {
+    "budget": 1000,
+    "n": 50,
+    "z_pre_mean": 10.996924661013185,
+    "z_post_mean": 2.2702841721296085,
+    "z_drop_mean": 8.726640488883577,
+    "swap_rate_mean": 69.44,
+    "edit_dist_mean": 69.44,
+    "scrub_below_thr_rate": 0.72
+  }
+]
